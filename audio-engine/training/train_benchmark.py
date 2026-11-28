@@ -217,7 +217,7 @@ def refit_and_export(spec: ModelSpec, folds: list[Fold], table: dict, summary: d
         "max_windows": args.max_windows,
         "feature_version": features.FEATURE_VERSION,
         "cv_summary": summary,
-        "n_files": len(samples),
+        "n_files": sum(sample.key in table for sample in samples),
         "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     metadata_path.write_text(json.dumps(metadata, indent=2))

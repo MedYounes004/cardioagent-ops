@@ -40,14 +40,37 @@ class Fold:
     test: list[Sample]
 
 
+def _manifest_samples(directory: Path) -> list[Sample]:
+    samples: list[Sample] = []
+    manifest_dir = directory / "labels"
+    if not manifest_dir.is_dir():
+        manifest_dir = Path(__file__).resolve().parents[2] / "data" / "labels"
+    manifests = sorted(manifest_dir.glob("training-*-*.txt"))
+    if not manifests:
+        return []
+
+    audio_by_name = {path.stem: path for path in directory.rglob("*.wav")}
+    for manifest in manifests:
+        class_name = manifest.stem.rsplit("-", 1)[-1]
+        if class_name not in LABELS:
+            continue
+        label = LABELS[class_name]
+        for recording in manifest.read_text().splitlines():
+            recording = recording.strip()
+            path = audio_by_name.get(recording)
+            if recording and path is not None:
+                samples.append(Sample(path, label))
+    return sorted(samples, key=lambda sample: (sample.label, sample.path.name))
+
+
 def list_samples(directory: Path) -> list[Sample]:
-    """All .wav files under <directory>/normal and <directory>/abnormal, sorted."""
+    """List class-folder samples, or resolve the checked-in label manifests."""
     samples: list[Sample] = []
     for class_name, label in LABELS.items():
         class_dir = directory / class_name
         if class_dir.is_dir():
             samples += [Sample(path, label) for path in sorted(class_dir.glob("*.wav"))]
-    return samples
+    return samples or _manifest_samples(directory)
 
 
 def load_folds(data_dir: Path, source: str = "dirs", n_folds: int = 3, seed: int = 42) -> list[Fold]:
@@ -59,16 +82,32 @@ def load_folds(data_dir: Path, source: str = "dirs", n_folds: int = 3, seed: int
     """
     if source == "dirs":
         folds = []
+        missing_folds = False
         for k in range(1, n_folds + 1):
             train = list_samples(data_dir / f"train_kfold{k}")
             test = list_samples(data_dir / f"test_kfold{k}")
             if not train or not test:
-                raise FileNotFoundError(
-                    f"fold {k} is empty or missing: expected .wav files in "
-                    f"{data_dir}/train_kfold{k}/ and test_kfold{k}/ (normal/ and abnormal/)"
-                )
+                missing_folds = True
+                break
             folds.append(Fold(k, train, test))
-        return folds
+        if not missing_folds:
+            return folds
+
+        manifest_samples = _manifest_samples(data_dir)
+        if manifest_samples:
+            labels = np.array([sample.label for sample in manifest_samples])
+            splitter = StratifiedKFold(n_splits=n_folds, shuffle=True, random_state=seed)
+            return [
+                Fold(k, [manifest_samples[i] for i in train_idx], [manifest_samples[i] for i in test_idx])
+                for k, (train_idx, test_idx) in enumerate(
+                    splitter.split(np.zeros(len(manifest_samples)), labels), start=1
+                )
+            ]
+        raise FileNotFoundError(
+            f"fold {len(folds) + 1} is empty or missing: expected .wav files in "
+            f"{data_dir}/train_kfold{len(folds) + 1}/ and test_kfold{len(folds) + 1}/ "
+            "(normal/ and abnormal/)"
+        )
 
     if source == "generate":
         master = sorted(list_samples(data_dir), key=lambda s: (s.label, s.path.name))

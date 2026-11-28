@@ -9,6 +9,8 @@ Run everything from `audio-engine/` with the training extras installed
 
 - Reads the existing `train_kfoldK/` and `test_kfoldK/` folders (`--fold-source dirs`, default),
   or builds a reproducible stratified split with `--fold-source generate`.
+- If those fold folders are unavailable, it reads the repository's `data/labels/training-*.txt`
+  manifests and creates seeded stratified folds from matching WAV recordings under `--data-dir`.
 - Features come from `app/features.py` (2000 Hz, 5 s windows), the same code the API will use.
   They are cached in `<data-dir>/_feature_cache/`; changing any feature setting starts a new cache.
 - Metrics are computed per **recording** (window probabilities are averaged per file).

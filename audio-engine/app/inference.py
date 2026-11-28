@@ -10,6 +10,11 @@ import wave
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
+from app.features import features_from_source
+
+
 class InferenceEngine:
     """Load an exported ONNX model when available and expose one prediction API."""
 
@@ -30,6 +35,7 @@ class InferenceEngine:
     def predict(self, audio_bytes: bytes) -> dict[str, Any]:
         sample_rate, samples = decode_wav(audio_bytes)
         features = extract_features(samples, sample_rate)
+        window_features = features_from_source(audio_bytes)
         if self._session is None:
             return {
                 "label": "unknown",
@@ -39,10 +45,13 @@ class InferenceEngine:
             }
 
         input_name = self._session.get_inputs()[0].name
-        import numpy as np
-
-        output = self._session.run(None, {input_name: np.asarray([list(features.values())], dtype=np.float32)})[0]
-        score = float(np.asarray(output).reshape(-1)[0])
+        outputs = self._session.run(None, {input_name: window_features.astype(np.float32)})
+        probabilities = outputs[-1]
+        if isinstance(probabilities, list) and probabilities and isinstance(probabilities[0], dict):
+            window_scores = np.asarray([row[1] for row in probabilities])
+        else:
+            window_scores = np.asarray(probabilities)[:, 1]
+        score = float(window_scores.mean())
         return {
             "label": "abnormal" if score >= 0.5 else "normal",
             "probabilities": {"normal": 1.0 - score, "pathological": score},

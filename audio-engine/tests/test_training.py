@@ -134,6 +134,25 @@ def test_missing_folds_and_bad_source_raise(dataset, tmp_path):
         load_folds(dataset, "nonsense", 3)
 
 
+def test_manifest_labels_are_used_when_fold_directories_are_missing(tmp_path):
+    labels = tmp_path / "labels"
+    labels.mkdir()
+    for group, records in {
+        "a-normal": ["a0001", "a0002"],
+        "a-abnormal": ["a0003", "a0004"],
+    }.items():
+        (labels / f"training-{group}.txt").write_text("\n".join(records))
+        for recording in records:
+            audio = tmp_path / f"training-{group.split('-')[0]}" / f"{recording}.wav"
+            audio.parent.mkdir(exist_ok=True)
+            audio.touch()
+
+    folds = load_folds(tmp_path, "dirs", n_folds=2)
+    check_folds(folds)
+    assert len({sample.identity for fold in folds for sample in fold.test}) == 4
+    assert all({sample.label for sample in fold.test} == {0, 1} for fold in folds)
+
+
 def test_check_folds_detects_train_test_leakage(dataset):
     fold = load_folds(dataset, "dirs", 3)[0]
     leaky = Fold(1, fold.train + [fold.test[0]], fold.test)
@@ -186,6 +205,27 @@ def test_undecodable_file_is_skipped_not_fatal(dataset, tmp_path):
         to_window_arrays([samples[1]], table)
 
 
+def test_onnx_export_declares_the_shared_feature_count(tmp_path, monkeypatch):
+    from training import export_onnx
+
+    model_path = tmp_path / "model.joblib"
+    model_path.touch()
+    monkeypatch.setattr(joblib, "load", lambda _: object())
+
+    class Converted:
+        def SerializeToString(self):
+            return b"onnx"
+
+    def convert(model, initial_types):
+        assert initial_types[0][1].shape == [None, len(features.FEATURE_NAMES)]
+        return Converted()
+
+    monkeypatch.setattr(export_onnx, "convert_sklearn", convert)
+    output = export_onnx.export(model_path, tmp_path / "model.onnx")
+
+    assert output.read_bytes() == b"onnx"
+
+
 # ---------- command line ----------
 
 def test_check_tracking_server_fast_failure_and_file_uri():
@@ -195,6 +235,8 @@ def test_check_tracking_server_fast_failure_and_file_uri():
 
 
 def test_end_to_end_benchmark_logs_to_mlflow_and_exports_model(dataset, tmp_path, capsys):
+    broken = dataset / "train_kfold1" / "normal" / "undecodable.wav"
+    broken.write_bytes(b"not audio")
     tracking_uri = (tmp_path / "mlruns").as_uri()
     output_dir = tmp_path / "models"
     code = main([
@@ -209,7 +251,7 @@ def test_end_to_end_benchmark_logs_to_mlflow_and_exports_model(dataset, tmp_path
     experiment = client.get_experiment_by_name("cardio-benchmark")
     runs = client.search_runs([experiment.experiment_id])
     names = sorted(run.info.run_name for run in runs)
-    assert len(runs) == 3
+    assert len(runs) == 6
     assert "decision_tree" in names and "svm_rbf" in names
     assert any(name.startswith("final-") for name in names)
 
@@ -223,6 +265,7 @@ def test_end_to_end_benchmark_logs_to_mlflow_and_exports_model(dataset, tmp_path
     metadata = json.loads((output_dir / "best_model.json").read_text())
     assert metadata["feature_names"] == features.FEATURE_NAMES
     assert metadata["selection_metric"] == "recall_pathological"
+    assert metadata["n_files"] == 48
 
     model = joblib.load(output_dir / "best_model.joblib")
     windows = features.features_from_source(next((dataset / "abnormal").glob("*.wav")), max_windows=2)

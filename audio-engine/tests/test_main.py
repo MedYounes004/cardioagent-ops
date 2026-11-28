@@ -1,6 +1,8 @@
 import io
 import wave
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -64,3 +66,36 @@ def test_extract_features_on_empty_samples():
     from app.inference import extract_features
     features = extract_features([], 2000)
     assert features == {"rms": 0.0, "peak": 0.0, "zero_crossing_rate": 0.0}
+
+
+def test_inference_uses_shared_window_features_and_averages_probabilities(monkeypatch):
+    from app import inference
+    from app.features import FEATURE_NAMES
+
+    class Session:
+        def get_inputs(self):
+            return [SimpleNamespace(name="features")]
+
+        def run(self, _outputs, inputs):
+            self.input = inputs["features"]
+            return [
+                np.array([0, 1]),
+                np.array([[0.2, 0.8], [0.6, 0.4]], dtype=np.float32),
+            ]
+
+    session = Session()
+    engine = inference.InferenceEngine.__new__(inference.InferenceEngine)
+    engine._session = session
+    monkeypatch.setattr(inference, "decode_wav", lambda _: (2000, [0.0]))
+    monkeypatch.setattr(inference, "extract_features", lambda *_: {"rms": 0.0})
+    monkeypatch.setattr(
+        inference,
+        "features_from_source",
+        lambda _: np.ones((2, len(FEATURE_NAMES)), dtype=np.float32),
+    )
+
+    result = engine.predict(b"audio")
+
+    assert session.input.shape == (2, len(FEATURE_NAMES))
+    assert result["probabilities"]["pathological"] == pytest.approx(0.6)
+    assert result["label"] == "abnormal"
