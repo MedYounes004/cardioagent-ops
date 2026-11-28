@@ -3,5 +3,5 @@ joblib==1.4.2
 librosa==0.10.2.post1
 mlflow==2.20.2
 scikit-learn==1.6.1
-skl2onnx==1.17.0
+skl2onnx==1.20.0
 torch==2.6.0
