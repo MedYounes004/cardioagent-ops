@@ -38,6 +38,26 @@ def test_health(client):
     body = response.json()
     assert body["service"] == "agent-orchestrator"
     assert body["llm_configured"] is False
+    assert body["rag_configured"] is False
+
+
+def test_lifespan_uses_qdrant_when_configured(monkeypatch):
+    import app.main as main
+    from rag_engine.retriever import QdrantRetriever
+
+    captured = {}
+
+    def build_graph_with_capture(llm, retriever):
+        captured["retriever"] = retriever
+        return build_graph(llm, NullRetriever())
+
+    monkeypatch.setattr(main, "QDRANT_URL", "http://vector-db:6333")
+    monkeypatch.setattr(main, "EMBEDDING_MODEL", "test-embedding-model")
+    monkeypatch.setattr(main, "build_graph", build_graph_with_capture)
+    with TestClient(app) as test_client:
+        assert test_client.get("/health").json()["rag_configured"] is True
+        assert isinstance(captured["retriever"], QdrantRetriever)
+        assert captured["retriever"].model_name == "test-embedding-model"
 
 
 def test_analyze_fallback_returns_valid_report(client):

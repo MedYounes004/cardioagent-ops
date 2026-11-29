@@ -52,6 +52,9 @@ services:
     environment:
       LLM_URL: ${LLM_URL:-}
       LLM_MODEL: ${LLM_MODEL:-cardio-qwen}
+      QDRANT_URL: http://vector-db:6333
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-esc_guidelines}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
       interval: 10s
@@ -60,10 +63,23 @@ services:
       start_period: 10s
     networks:
       - cardio-network
+    depends_on:
+      - vector-db
+
+  vector-db:
+    image: qdrant/qdrant:v1.13.3
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks:
+      - cardio-network
 
 volumes:
   mlflow-data:
   mlflow-artifacts:
+  qdrant-data:
   
 networks:
   cardio-network:

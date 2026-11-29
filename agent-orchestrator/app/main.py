@@ -13,22 +13,37 @@ from fastapi import FastAPI, HTTPException, Request
 from app.clients import NullRetriever, OllamaClient
 from app.graph import build_graph
 from app.schemas import AnalysisReport, AnalyzeRequest
+from rag_engine.retriever import DEFAULT_EMBEDDING_MODEL, QdrantRetriever
 
 LOGGER = logging.getLogger("agent_orchestrator")
 
 LLM_URL = os.getenv("LLM_URL", "")
 LLM_MODEL = os.getenv("LLM_MODEL", "cardio-qwen")
 LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
+QDRANT_URL = os.getenv("QDRANT_URL", "")
+QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "esc_guidelines")
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     http_client = httpx.AsyncClient(follow_redirects=False)
     llm = OllamaClient(LLM_URL, LLM_MODEL, http_client, timeout=LLM_TIMEOUT_SECONDS)
+    retriever = (
+        QdrantRetriever(
+            QDRANT_URL, QDRANT_COLLECTION, model_name=EMBEDDING_MODEL
+        )
+        if QDRANT_URL
+        else NullRetriever()
+    )
     app.state.http_client = http_client
     app.state.llm_configured = llm.configured
-    app.state.graph = build_graph(llm, NullRetriever())
+    app.state.rag_configured = isinstance(retriever, QdrantRetriever)
+    app.state.graph = build_graph(llm, retriever)
     yield
+    close_retriever = getattr(retriever, "close", None)
+    if close_retriever is not None:
+        close_retriever()
     await http_client.aclose()
 
 
@@ -54,7 +69,7 @@ async def health(request: Request) -> dict[str, object]:
         "status": "ok",
         "service": "agent-orchestrator",
         "llm_configured": request.app.state.llm_configured,
-        "rag_configured": False,
+        "rag_configured": request.app.state.rag_configured,
     }
 
 

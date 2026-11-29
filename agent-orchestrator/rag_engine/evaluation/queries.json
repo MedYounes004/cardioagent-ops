@@ -1,0 +1,14 @@
+[
+  {
+    "query": "atrial fibrillation rhythm monitoring",
+    "relevant_sources": ["atrial_fibrillation.txt"]
+  },
+  {
+    "query": "heart failure ventricular function",
+    "relevant_sources": ["heart_failure.txt"]
+  },
+  {
+    "query": "acute coronary syndrome coronary arteries",
+    "relevant_sources": ["coronary_syndrome.txt"]
+  }
+]

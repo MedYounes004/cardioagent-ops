@@ -1,0 +1,2 @@
+Synthetic evaluation fixture only; not official ESC guidance.
+Topic marker: heart failure and ventricular function.
