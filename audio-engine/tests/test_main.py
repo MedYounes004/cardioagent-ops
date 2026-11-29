@@ -28,7 +28,11 @@ def client():
 def test_health(client):
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json()["model_loaded"] is False  # no model file present in CI
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["service"] == "audio-engine"
+    assert "model_loaded" in body
+    assert isinstance(body["model_loaded"], bool)
 
 
 def test_process_returns_expected_shape(client):

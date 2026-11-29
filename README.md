@@ -22,7 +22,9 @@ API Gateway (:8000)
   |
   +--> Agent Orchestrator (:8002)
          |-- Analyst -> Cardiologist -> Auditor
-         +-- optional LLM integration
+         |-- optional LLM integration
+         +-- Sentence Transformers -> Qdrant guideline retrieval
+  +--> Vector DB (Qdrant :6333)
 
 MLflow Server (:5000) stores experiment metadata and artifacts.
 ```
@@ -48,6 +50,10 @@ docker compose down
 ```
 
 MLflow is available at <http://localhost:5000>.
+
+Qdrant is available at <http://localhost:6333>. The orchestrator uses it for
+guideline retrieval when started through Compose; without `QDRANT_URL`, the
+existing no-RAG fallback remains active.
 
 ## API usage
 
@@ -84,8 +90,44 @@ The following environment variables can be set in the shell or a `.env` file bef
 | `HEALTH_TIMEOUT_SECONDS` | `5` | Gateway dependency health-check timeout |
 | `ALLOWED_ORIGINS` | `*` | Comma-separated CORS origins |
 | `SERVICE_VERSION` | `1.0.0` | Version reported by the gateway and orchestrator |
+| `QDRANT_COLLECTION` | `esc_guidelines` | Qdrant collection used by the orchestrator and ingest tool |
+| `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Sentence Transformers model used for indexing and search |
 
 The gateway's internal service URLs can also be overridden with `AUDIO_ENGINE_URL` and `ORCHESTRATOR_URL`.
+
+## Guideline RAG
+
+The `agent-orchestrator/rag_engine` package extracts PDF pages and reads UTF-8
+Markdown/text files, chunks them with overlap, embeds them with Sentence
+Transformers, and upserts the vectors and source metadata into Qdrant. Supply
+ESC guideline documents that you are authorized to use; the repository does
+not bundle ESC source material. Scanned PDFs without an embedded text layer
+require OCR before ingestion.
+
+After starting the stack, install the RAG dependencies and index your source
+files from the orchestrator directory:
+
+```bash
+docker compose up -d vector-db
+cd agent-orchestrator
+pip install -r requirements-rag.txt
+python -m rag_engine.ingest "C:\path\to\esc-guidelines" --url http://localhost:6333
+```
+
+Ingestion accepts `.pdf`, `.md`, and `.txt` files. Set `QDRANT_COLLECTION` or
+`EMBEDDING_MODEL` to use non-default values; use the same embedding model for
+both indexing and retrieval.
+
+The RAG CI job runs unit tests and reports hit-rate@1 using a small synthetic
+topic corpus (not clinical guidance), requiring at least 80% of evaluation
+queries to return a passage from an expected source. To run that evaluation
+locally, start Qdrant, ingest the fixtures, then run:
+
+```bash
+cd agent-orchestrator
+python -m rag_engine.ingest rag_engine/evaluation/corpus --url http://localhost:6333 --collection cardioagent-rag-ci
+python -m rag_engine.evaluate --queries rag_engine/evaluation/queries.json --url http://localhost:6333 --collection cardioagent-rag-ci --k 1
+```
 
 ## Development and testing
 

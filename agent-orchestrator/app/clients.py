@@ -60,7 +60,7 @@ class OllamaClient:
 
 
 class NullRetriever:
-    """Placeholder until rag_engine and vector-db exist. Always returns no passages."""
+    """Fallback used when no vector database has been configured."""
 
     async def search(self, query: str, k: int = 3) -> list[Passage]:
         return []
