@@ -176,8 +176,6 @@ def train(config: dict[str, Any]):
         bf16=train_cfg["bf16"],
         gradient_checkpointing=train_cfg["gradient_checkpointing"],
         optim=train_cfg["optim"],
-        max_seq_length=train_cfg["max_seq_length"],
-        packing=train_cfg["packing"],
         ddp_find_unused_parameters=False,
         remove_unused_columns=False,
     )

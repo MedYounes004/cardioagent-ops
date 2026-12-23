@@ -52,7 +52,8 @@ services:
     environment:
       LLM_URL: ${LLM_URL:-}
       LLM_MODEL: ${LLM_MODEL:-cardio-qwen}
-      QDRANT_URL: http://vector-db:6333
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
+      QDRANT_URL: ${QDRANT_URL:-http://vector-db:6333}
       QDRANT_COLLECTION: ${QDRANT_COLLECTION:-esc_guidelines}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
     healthcheck:
@@ -82,8 +83,6 @@ services:
       dockerfile: Dockerfile
     ports:
       - "11434:11434"
-    volumes:
-      - ollama-models:/usr/share/ollama/.ollama/models
     networks:
       - cardio-network
     healthcheck:
@@ -97,8 +96,7 @@ volumes:
   mlflow-data:
   mlflow-artifacts:
   qdrant-data:
-  ollama-models:
-  
+
 networks:
   cardio-network:
     driver: bridge

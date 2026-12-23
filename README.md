@@ -92,7 +92,7 @@ The following environment variables can be set in the shell or a `.env` file bef
 | `HEALTH_TIMEOUT_SECONDS` | `5` | Gateway dependency health-check timeout |
 | `ALLOWED_ORIGINS` | `*` | Comma-separated CORS origins |
 | `SERVICE_VERSION` | `1.0.0` | Version reported by the gateway and orchestrator |
-| `QDRANT_URL` | empty | Qdrant endpoint; Compose sets this to the local `vector-db` service |
+| `QDRANT_URL` | `http://vector-db:6333` | Qdrant endpoint; override to use a different service |
 | `QDRANT_COLLECTION` | `esc_guidelines` | Qdrant collection used by the orchestrator and ingest tool |
 | `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Sentence Transformers model used for indexing and search |
 
