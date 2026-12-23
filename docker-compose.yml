@@ -76,10 +76,28 @@ services:
     networks:
       - cardio-network
 
+  llm-server:
+    build:
+      context: ./llm-server
+      dockerfile: Dockerfile
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-models:/usr/share/ollama/.ollama/models
+    networks:
+      - cardio-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
 volumes:
   mlflow-data:
   mlflow-artifacts:
   qdrant-data:
+  ollama-models:
   
 networks:
   cardio-network:

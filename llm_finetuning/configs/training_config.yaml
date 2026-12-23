@@ -1,0 +1,72 @@
+# LLM Fine-tuning Configuration
+# Compatible with Qwen-2.5-7B-Instruct, Llama-3.1-8B-Instruct, or similar
+
+model:
+  base_model_id: "Qwen/Qwen2.5-7B-Instruct"  # or "meta-llama/Llama-3.1-8B-Instruct"
+  model_revision: "main"
+  torch_dtype: "bfloat16"
+
+qlora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+  bias: "none"
+  task_type: "CAUSAL_LM"
+
+quantization:
+  load_in_4bit: true
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_use_double_quant: true
+
+training:
+  output_dir: "./outputs/qwen2.5-7b-cardio-qlora"
+  num_train_epochs: 3
+  per_device_train_batch_size: 1
+  per_device_eval_batch_size: 1
+  gradient_accumulation_steps: 16
+  learning_rate: 2.0e-4
+  weight_decay: 0.01
+  warmup_ratio: 0.03
+  lr_scheduler_type: "cosine"
+  max_grad_norm: 0.3
+  logging_steps: 10
+  eval_strategy: "steps"
+  eval_steps: 50
+  save_strategy: "steps"
+  save_steps: 100
+  save_total_limit: 2
+  load_best_model_at_end: true
+  metric_for_best_model: "eval_loss"
+  greater_is_better: false
+  report_to: "none"  # MLflow handled manually
+  seed: 42
+  bf16: true
+  gradient_checkpointing: true
+  optim: "paged_adamw_32bit"
+  max_seq_length: 2048
+  packing: false
+
+data:
+  train_file: "data/train.jsonl"
+  eval_file: "data/eval.jsonl"
+  dataset_text_field: "text"
+  val_set_size: 0.1
+
+mlflow:
+  experiment_name: "cardio-llm-finetuning"
+  tracking_uri: "http://localhost:5000"  # or file:///path/to/mlruns
+  run_name: "qwen2.5-7b-qlora-4bit"
+
+gguf_export:
+  quantization: "q4_k_m"  # q4_k_m, q5_k_m, q8_0, f16
+  output_dir: "./outputs/gguf"
+  llama_cpp_path: "./llama.cpp"  # path to llama.cpp repo
