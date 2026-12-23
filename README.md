@@ -27,6 +27,7 @@ API Gateway (:8000)
   +--> Vector DB (Qdrant :6333)
 
 MLflow Server (:5000) stores experiment metadata and artifacts.
+Ollama-compatible LLM (:11434) is optional and requires an exported model.
 ```
 
 ## Quick start
@@ -37,10 +38,10 @@ MLflow Server (:5000) stores experiment metadata and artifacts.
 - A WAV-format PCG recording for API testing
 - Optional: an OpenAI-compatible or Ollama-compatible LLM endpoint for generated clinical assessment
 
-Start the complete stack:
+Start the core stack:
 
 ```bash
-docker compose up --build
+docker compose up --build api-gateway mlflow-server
 ```
 
 The gateway is available at <http://localhost:8000>. Open that URL for the browser console, or use the API directly. Stop the stack with:
@@ -85,15 +86,81 @@ The following environment variables can be set in the shell or a `.env` file bef
 | --- | --- | --- |
 | `LLM_URL` | empty | Optional LLM endpoint used by the agent orchestrator |
 | `LLM_MODEL` | `cardio-qwen` | Model name sent to the LLM endpoint |
+| `LLM_TIMEOUT_SECONDS` | `60` | Timeout for requests to the optional LLM |
 | `MAX_UPLOAD_BYTES` | `26214400` | Gateway upload limit |
 | `DOWNSTREAM_TIMEOUT_SECONDS` | `60` | Gateway timeout for internal requests |
 | `HEALTH_TIMEOUT_SECONDS` | `5` | Gateway dependency health-check timeout |
 | `ALLOWED_ORIGINS` | `*` | Comma-separated CORS origins |
 | `SERVICE_VERSION` | `1.0.0` | Version reported by the gateway and orchestrator |
+| `QDRANT_URL` | `http://vector-db:6333` | Qdrant endpoint; override to use a different service |
 | `QDRANT_COLLECTION` | `esc_guidelines` | Qdrant collection used by the orchestrator and ingest tool |
 | `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Sentence Transformers model used for indexing and search |
 
 The gateway's internal service URLs can also be overridden with `AUDIO_ENGINE_URL` and `ORCHESTRATOR_URL`.
+
+To connect the optional Ollama service, set `LLM_URL` before starting the stack:
+
+```bash
+LLM_URL=http://llm-server:11434 docker compose up --build api-gateway mlflow-server llm-server
+```
+
+The fine-tuned Ollama model is not included in the repository. Add the exported
+`model-q4_k_m.gguf` and `Modelfile` under `llm-server/gguf/` before building the
+`llm-server` image.
+
+## Model training
+
+The PCG benchmark and training pipeline runs from `audio-engine/`. Install the
+training extras and execute the benchmark with a directory containing the PCG
+recordings:
+
+```bash
+cd audio-engine
+pip install -r requirements-train.txt
+python -m training.train_benchmark --data-dir /path/to/pcg-data
+```
+
+The benchmark caches extracted features, evaluates candidate models with
+per-recording metrics, and logs runs to MLflow. Start the MLflow service first
+if you want to use the local tracking server:
+
+```bash
+docker compose up -d mlflow-server
+```
+
+Set `MLFLOW_TRACKING_URI=http://localhost:5000` or pass
+`--tracking-uri http://localhost:5000`. See
+[`audio-engine/training/README.md`](audio-engine/training/README.md) for fold
+sources and additional benchmark options.
+
+## LLM fine-tuning
+
+The optional instruction-tuning pipeline generates a synthetic cardiac dataset,
+fine-tunes a Qwen or Llama-compatible model with QLoRA, exports GGUF, and creates
+an Ollama `Modelfile`. It requires a GPU-capable environment and does not bundle
+licensed clinical data or model weights.
+
+```bash
+cd llm_finetuning
+pip install -r requirements.txt
+
+python scripts/build_dataset.py --output-dir data
+python scripts/train_qlora.py --config configs/training_config.yaml
+python scripts/export_gguf.py \
+  --model-dir outputs/qwen2.5-7b-cardio-qlora/final \
+  --output-dir outputs/gguf \
+  --merge-lora
+```
+
+Copy `outputs/gguf/model-q4_k_m.gguf` and `outputs/gguf/Modelfile` into
+`llm-server/gguf/`, then build and start the local LLM:
+
+```bash
+LLM_URL=http://llm-server:11434 docker compose up --build llm-server agent-orchestrator
+```
+
+Review all synthetic and external training material with qualified clinicians
+before using it beyond research and engineering evaluation.
 
 ## Guideline RAG
 
@@ -161,5 +228,7 @@ audio-engine/        WAV validation, feature extraction, and inference
 agent-orchestrator/  Analyst, Cardiologist, and Auditor workflow
 mlflow-server/       Local MLflow tracking and artifact service
 integration_tests/   End-to-end pipeline tests
+llm-server/          Optional Ollama model server
+llm_finetuning/      QLoRA dataset, training, and GGUF export pipeline
 docker-compose.yml   Local multi-service deployment
 ```
